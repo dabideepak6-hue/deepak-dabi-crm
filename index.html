@@ -1,0 +1,673 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deepak CRM</title>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#020617;color:white;font-family:Arial}
+header{padding:17px;text-align:center;background:#0f172a;font-size:23px;font-weight:bold}
+.card{margin:10px;padding:14px;background:#111827;border-radius:12px}
+input,select,button{width:100%;padding:12px;margin:5px 0;border:0;border-radius:8px;font-size:15px}
+input,select{background:#1e293b;color:white}
+button{background:#00e5ff;color:#001;font-weight:bold;cursor:pointer}
+.green{background:#22c55e}
+.red{background:#ef4444;color:white}
+.dark{background:#334155;color:white}
+.item{background:#020617;padding:10px;margin:7px 0;border-radius:9px;display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap}
+.item button{width:auto;padding:8px;font-size:12px}
+small{color:#94a3b8}
+#status,#excelStatus{text-align:center;color:#22c55e;padding:8px}
+#history{margin-top:10px}
+.progress{background:#334155;height:9px;border-radius:10px;overflow:hidden}
+#bar{height:9px;background:#22c55e;width:0%}
+</style>
+</head>
+
+<body>
+
+<header>📲 DEEPAK CRM</header>
+
+<!-- CUSTOMER FORM -->
+<div class="card">
+<h3>👤 Customer Details</h3>
+
+<select id="type">
+<option value="ftth">📡 Airtel FTTH Recovery</option>
+<option value="airfiber">📶 Airtel AirFiber Recovery</option>
+<option value="part">🔧 Part Availability</option>
+<option value="ready">🚗 Ready Vehicle Delivery</option>
+<option value="workshop">🏪 Workshop Invite</option>
+<option value="service">🔔 Service Due</option>
+</select>
+
+<input id="mobile" maxlength="10" inputmode="numeric"
+placeholder="10 Digit Mobile Number">
+
+<input id="customer" placeholder="Customer Name">
+
+<div id="status"></div>
+
+<button onclick="sendSingle()">📩 WhatsApp Send & Save</button>
+</div>
+
+<!-- EXCEL BULK -->
+<div class="card">
+<h3>📊 Excel Bulk WhatsApp</h3>
+
+<small>Excel Format: Mobile Number | Customer Name</small>
+
+<input type="file" id="excelFile" accept=".xlsx,.xls,.csv">
+
+<button class="green" onclick="importExcel()">
+📥 Upload Excel
+</button>
+
+<div id="excelStatus">No Excel Uploaded</div>
+
+<div class="progress">
+<div id="bar"></div>
+</div>
+
+<div id="excelPreview"></div>
+
+<button class="green" onclick="startBulk()">
+🚀 Start Bulk Campaign
+</button>
+
+<button class="dark" onclick="nextBulk()">
+➡️ Next Customer
+</button>
+
+<button class="red" onclick="stopBulk()">
+⏹ Stop Campaign
+</button>
+</div>
+
+<!-- HISTORY -->
+<div class="card">
+<h3>📋 Customer History</h3>
+
+<input id="search" placeholder="🔍 Search Name / Mobile"
+oninput="showHistory()">
+
+<div id="count"></div>
+<div id="history"></div>
+</div>
+
+<!-- BACKUP -->
+<div class="card">
+<h3>💾 Data Backup</h3>
+
+<button class="dark" onclick="backup()">⬇️ Backup</button>
+
+<button class="dark" onclick="document.getElementById('restore').click()">
+⬆️ Restore
+</button>
+
+<input type="file" id="restore" accept=".json"
+style="display:none" onchange="restore(event)">
+</div>
+
+<script>
+
+const KEY="deepak_crm";
+
+const mobile=document.getElementById("mobile");
+const customer=document.getElementById("customer");
+const type=document.getElementById("type");
+
+let bulkList=[];
+let bulkIndex=0;
+let bulkRunning=false;
+
+
+// DATABASE
+
+function data(){
+try{
+return JSON.parse(localStorage.getItem(KEY)||"{}");
+}catch(e){
+return {};
+}
+}
+
+function save(d){
+localStorage.setItem(KEY,JSON.stringify(d));
+}
+
+
+// MOBILE AUTOFILL
+
+mobile.oninput=function(){
+
+mobile.value=mobile.value.replace(/\D/g,"").slice(0,10);
+
+let d=data();
+
+if(d[mobile.value]){
+customer.value=d[mobile.value].name;
+}
+
+};
+
+
+// MESSAGE TEMPLATES
+
+function message(){
+
+let n=customer.value.trim()||"Customer";
+
+if(type.value==="ftth")
+return `नमस्कार ${n} जी 🙏
+
+मैं Deepak Dabi, Airtel FTTH Device Recovery Advisor बोल रहा हूँ।
+
+आपके Airtel FTTH कनेक्शन से संबंधित Fiber Router/ONT Box, Power Adapter एवं Airtel Equipment recovery हेतु collect करना है।
+
+कृपया सभी available Airtel devices सुरक्षित रखें और device collection के लिए सहयोग करें।
+
+📍 कृपया अपना current location share करें ताकि collection के लिए coordination किया जा सके।
+
+यदि device पहले ही return किया जा चुका है, तो कृपया इस संदेश को नजरअंदाज करें।
+
+धन्यवाद,
+Deepak Dabi
+📞 9521393991
+Airtel FTTH Device Recovery Advisor`;
+
+if(type.value==="airfiber")
+return `नमस्कार ${n} जी 🙏
+
+मैं Deepak Dabi, Airtel AirFiber Recovery Advisor बोल रहा हूँ।
+
+आपका Airtel AirFiber Box, Router एवं Power Adapter recovery हेतु collect करना है।
+
+कृपया सभी Airtel devices ready रखें।
+
+📍 कृपया अपना current location share करें ताकि device collection के लिए coordination किया जा सके।
+
+यदि device पहले ही return किया जा चुका है, तो कृपया इस संदेश को नजरअंदाज करें।
+
+धन्यवाद,
+Deepak Dabi
+📞 9521393991
+Airtel AirFiber Recovery Advisor`;
+
+if(type.value==="part")
+return `नमस्ते ${n} जी 🙏
+
+आपके वाहन का आवश्यक पार्ट वर्कशॉप में उपलब्ध हो गया है। ✅
+
+कृपया वाहन लेकर वर्कशॉप पर आएं ताकि पार्ट फिटमेंट एवं रिपेयर का कार्य पूरा किया जा सके।
+
+कृपया आने से पहले हमसे संपर्क कर लें।
+
+धन्यवाद,
+Shri Ram Motors
+📞 9521393991`;
+
+if(type.value==="ready")
+return `नमस्ते ${n} जी 🙏
+
+आपका वाहन सर्विस/रिपेयर के बाद डिलीवरी हेतु तैयार है। ✅
+
+कृपया अपनी सुविधा के अनुसार वर्कशॉप पर आकर अपना वाहन प्राप्त करें।
+
+धन्यवाद,
+Shri Ram Motors
+📞 9521393991`;
+
+if(type.value==="workshop")
+return `नमस्कार ${n} जी 🙏
+
+आपके पिछले वर्कशॉप अनुभव के बारे में हमें जानकारी मिली और हमें खेद है कि आपका अनुभव संतोषजनक नहीं रहा।
+
+हम आपकी संतुष्टि को सबसे अधिक महत्व देते हैं और आपको बेहतर सेवा देने के लिए प्रतिबद्ध हैं।
+
+कृपया हमें एक और अवसर दें।
+
+Shri Ram Motors
+Main Pali Road, Jodhpur
+
+📞 9521393991
+
+धन्यवाद,
+Shri Ram Motors Team`;
+
+return `नमस्ते ${n} जी 🙏
+
+आपके वाहन की सर्विस देय है।
+
+बेहतर प्रदर्शन एवं सुरक्षा के लिए समय पर सर्विस करवाएं।
+
+सर्विस बुकिंग या जानकारी के लिए संपर्क करें।
+
+धन्यवाद,
+Shri Ram Motors
+📞 9521393991`;
+
+}
+
+
+// SAVE CUSTOMER
+
+function saveCustomer(m,n){
+
+let d=data();
+
+d[m]={
+name:n,
+mobile:m,
+time:Date.now()
+};
+
+save(d);
+showHistory();
+
+}
+
+
+// SINGLE SEND
+
+function sendSingle(){
+
+let m=mobile.value.trim();
+let n=customer.value.trim();
+
+if(!/^[0-9]{10}$/.test(m)){
+alert("10 Digit Mobile Number डालें");
+return;
+}
+
+if(!n){
+alert("Customer Name डालें");
+return;
+}
+
+saveCustomer(m,n);
+
+document.getElementById("status").textContent="Customer Saved";
+
+openWhatsApp(m);
+}
+
+
+// WHATSAPP OPEN
+
+function openWhatsApp(m){
+
+let url="https://wa.me/91"+m+
+"?text="+encodeURIComponent(message());
+
+window.open(url,"_blank");
+
+}
+
+
+// EXCEL IMPORT
+
+function importExcel(){
+
+let file=document.getElementById("excelFile").files[0];
+
+if(!file){
+alert("Excel File Select करें");
+return;
+}
+
+if(typeof XLSX==="undefined"){
+alert("Excel Library Load नहीं हुई। Internet Check करें।");
+return;
+}
+
+let reader=new FileReader();
+
+reader.onload=function(e){
+
+try{
+
+let workbook=XLSX.read(e.target.result,{type:"array"});
+let sheet=workbook.Sheets[workbook.SheetNames[0]];
+let rows=XLSX.utils.sheet_to_json(sheet,{header:1});
+
+if(!rows.length){
+alert("Excel खाली है");
+return;
+}
+
+let headers=rows[0].map(x=>
+String(x||"").toLowerCase().trim()
+);
+
+let mobileCol=headers.findIndex(x=>
+/mobile|phone|number|contact|मोबाइल|फोन/.test(x)
+);
+
+let nameCol=headers.findIndex(x=>
+/name|customer|नाम|ग्राहक/.test(x)
+);
+
+if(mobileCol<0)mobileCol=0;
+if(nameCol<0)nameCol=1;
+
+let hasHeader=headers.some(x=>
+/mobile|phone|number|contact|मोबाइल|फोन|name|customer|नाम/.test(x)
+);
+
+let list=[];
+
+rows.slice(hasHeader?1:0).forEach(row=>{
+
+let raw=String(row[mobileCol]||"").trim();
+let m=raw.replace(/\D/g,"");
+
+if(m.length>10)m=m.slice(-10);
+
+let n=String(row[nameCol]||"").trim();
+
+if(/^[0-9]{10}$/.test(m)&&n){
+list.push({mobile:m,name:n});
+}
+
+});
+
+bulkList=[...new Map(
+list.map(x=>[x.mobile,x])
+).values()];
+
+bulkIndex=0;
+
+showExcelPreview();
+
+}catch(err){
+alert("Excel Read Error");
+}
+
+};
+
+reader.readAsArrayBuffer(file);
+
+}
+
+
+// PREVIEW
+
+function showExcelPreview(){
+
+let html="";
+
+bulkList.slice(0,20).forEach((x,i)=>{
+
+html+=`
+<div class="item">
+<div>
+<b>${esc(x.name)}</b><br>
+<small>${esc(x.mobile)}</small>
+</div>
+<small>#${i+1}</small>
+</div>`;
+
+});
+
+document.getElementById("excelPreview").innerHTML=
+html+(bulkList.length>20?"<small>और "+(bulkList.length-20)+" ग्राहक</small>":"");
+
+document.getElementById("excelStatus").textContent=
+"✅ Total Customers: "+bulkList.length;
+
+document.getElementById("bar").style.width="0%";
+
+}
+
+
+// START BULK
+
+function startBulk(){
+
+if(!bulkList.length){
+alert("पहले Excel Upload करें");
+return;
+}
+
+if(!confirm("कुल "+bulkList.length+
+" Customers की Campaign शुरू करें?"))return;
+
+bulkIndex=0;
+bulkRunning=true;
+
+nextBulk();
+
+}
+
+
+// NEXT CUSTOMER
+
+function nextBulk(){
+
+if(!bulkRunning)return;
+
+if(bulkIndex>=bulkList.length){
+
+bulkRunning=false;
+
+document.getElementById("excelStatus").textContent=
+"✅ Campaign Completed";
+
+document.getElementById("bar").style.width="100%";
+
+return;
+}
+
+let x=bulkList[bulkIndex];
+
+mobile.value=x.mobile;
+customer.value=x.name;
+
+saveCustomer(x.mobile,x.name);
+
+let percent=((bulkIndex+1)/bulkList.length)*100;
+
+document.getElementById("bar").style.width=percent+"%";
+
+document.getElementById("excelStatus").textContent=
+"Customer "+(bulkIndex+1)+" / "+bulkList.length+
+" : "+x.name;
+
+bulkIndex++;
+
+openWhatsApp(x.mobile);
+
+}
+
+
+// STOP
+
+function stopBulk(){
+
+bulkRunning=false;
+
+document.getElementById("excelStatus").textContent=
+"⏹ Campaign Stopped";
+}
+
+
+// HISTORY
+
+function showHistory(){
+
+let d=data();
+
+let q=document.getElementById("search").value.toLowerCase();
+
+let h="",c=0;
+
+Object.keys(d).sort((a,b)=>d[b].time-d[a].time)
+.forEach(m=>{
+
+let x=d[m];
+
+if((x.name+" "+m).toLowerCase().includes(q)){
+
+c++;
+
+h+=`
+<div class="item">
+<div>
+<b>${esc(x.name)}</b><br>
+<small>📞 ${esc(m)}</small>
+</div>
+<div>
+<button class="green" onclick="quick('${m}')">Send</button>
+<button class="dark" onclick="edit('${m}')">Edit</button>
+<button class="red" onclick="del('${m}')">❌</button>
+</div>
+</div>`;
+
+}
+
+});
+
+document.getElementById("count").textContent=
+c+" Customers";
+
+document.getElementById("history").innerHTML=
+h||"<p style='text-align:center;color:#64748b'>No History</p>";
+
+}
+
+
+// QUICK SEND
+
+function quick(m){
+
+let d=data();
+
+mobile.value=m;
+customer.value=d[m].name;
+
+window.scrollTo({top:0,behavior:"smooth"});
+
+sendSingle();
+
+}
+
+
+// EDIT
+
+function edit(m){
+
+let d=data();
+
+mobile.value=m;
+customer.value=d[m].name;
+
+window.scrollTo({top:0,behavior:"smooth"});
+
+}
+
+
+// DELETE
+
+function del(m){
+
+if(!confirm("Customer Delete करें?"))return;
+
+let d=data();
+
+delete d[m];
+
+save(d);
+showHistory();
+
+}
+
+
+// BACKUP
+
+function backup(){
+
+let blob=new Blob(
+[JSON.stringify(data(),null,2)],
+{type:"application/json"}
+);
+
+let a=document.createElement("a");
+
+a.href=URL.createObjectURL(blob);
+a.download="Deepak_CRM_Backup.json";
+a.click();
+
+URL.revokeObjectURL(a.href);
+
+}
+
+
+// RESTORE
+
+function restore(e){
+
+let file=e.target.files[0];
+
+if(!file)return;
+
+let reader=new FileReader();
+
+reader.onload=function(){
+
+try{
+
+let old=data();
+let x=JSON.parse(reader.result);
+
+Object.keys(x).forEach(m=>{
+if(x[m]&&typeof x[m]==="object"){
+old[m]=x[m];
+}
+});
+
+save(old);
+showHistory();
+
+alert("History Restored Successfully");
+
+}catch(err){
+alert("Invalid Backup File");
+}
+
+};
+
+reader.readAsText(file);
+
+e.target.value="";
+
+}
+
+
+// SAFE HTML
+
+function esc(x){
+
+return String(x)
+.replace(/&/g,"&amp;")
+.replace(/</g,"&lt;")
+.replace(/>/g,"&gt;")
+.replace(/"/g,"&quot;")
+.replace(/'/g,"&#39;");
+
+}
+
+
+// START
+
+showHistory();
+
+</script>
+
+</body>
+</html>
